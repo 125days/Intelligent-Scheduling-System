@@ -25,8 +25,8 @@ def make_card(title: str = ""):
     card = QFrame()
     card.setObjectName("Card")
     lay = QVBoxLayout(card)
-    lay.setContentsMargins(10, 8, 10, 8)
-    lay.setSpacing(4)
+    lay.setContentsMargins(14, 12, 14, 12)
+    lay.setSpacing(7)
     if title:
         lbl = QLabel(title)
         lbl.setObjectName("CardTitle")
@@ -54,8 +54,8 @@ class RulesPage(QWidget):
 
     def init_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
         title = QLabel("规则优先级")
         title.setObjectName("PageTitle")
         desc = QLabel("上移/下移会真实影响求解器评分；添加/删除会保存到配置。锁定硬规则不可删除。")
@@ -64,7 +64,7 @@ class RulesPage(QWidget):
         layout.addWidget(desc)
 
         top = QGridLayout()
-        top.setSpacing(6)
+        top.setSpacing(10)
         self.top_rule_card = _summary_card("-", "最高优先级")
         self.active_rule_card = _summary_card("-", "启用规则")
         self.qual_rule_card = _summary_card("-", "定性要求")

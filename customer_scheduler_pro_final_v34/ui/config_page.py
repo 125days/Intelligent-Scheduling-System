@@ -29,8 +29,8 @@ def make_card(title: str = "", variant: str = "Card"):
     card = QFrame()
     card.setObjectName(variant)
     lay = QVBoxLayout(card)
-    lay.setContentsMargins(14, 12, 14, 12)
-    lay.setSpacing(6)
+    lay.setContentsMargins(16, 14, 16, 14)
+    lay.setSpacing(8)
     if title:
         lbl = QLabel(title)
         lbl.setObjectName("CardTitle")
@@ -47,8 +47,8 @@ class ConfigPage(QWidget):
 
     def init_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
 
         header = QHBoxLayout()
         header.setSpacing(12)
@@ -70,13 +70,13 @@ class ConfigPage(QWidget):
         layout.addLayout(header)
 
         self.config_tabs = QTabWidget()
-        self.config_tabs.setDocumentMode(True)
+        self.config_tabs.setObjectName("ConfigTabs")
+        self.config_tabs.setDocumentMode(False)
+        self.config_tabs.tabBar().setDrawBase(False)
         layout.addWidget(self.config_tabs, 1)
-        self.config_tabs.addTab(self._build_team_tab(), "1 人员岗位")
-        self.config_tabs.addTab(self._build_previous_tab(), "2 上月班次")
-        self.config_tabs.addTab(self._build_fixed_tab(), "3 指定休息")
-        self.config_tabs.addTab(self._build_rules_values_tab(), "4 基础数值")
-        self.config_tabs.addTab(self._build_advanced_tab(), "5 高级配置")
+        self.config_tabs.addTab(self._build_people_rest_tab(), "1 人员与休息")
+        self.config_tabs.addTab(self._build_rules_values_tab(), "2 基础数值")
+        self.config_tabs.addTab(self._build_advanced_tab(), "3 高级配置")
 
         bottom = QHBoxLayout()
         bottom.addStretch()
@@ -89,11 +89,105 @@ class ConfigPage(QWidget):
         layout.addLayout(bottom)
         self._save2_btn = save2
 
+    def _build_people_rest_tab(self):
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(14, 14, 14, 14)
+        outer.setSpacing(12)
+
+        self.pdd_edit = QTextEdit()
+        self.tmall_edit = QTextEdit()
+        self.cover_edit = QTextEdit()
+        self.supervisor_edit = QLineEdit()
+        for e in [self.pdd_edit, self.tmall_edit, self.cover_edit]:
+            e.setMaximumHeight(72)
+            e.setPlaceholderText("例如：张三, 李四")
+
+        people = make_card("人员岗位", "CardStaff")
+        people_grid = QGridLayout()
+        people_grid.setContentsMargins(0, 0, 0, 0)
+        people_grid.setHorizontalSpacing(12)
+        people_grid.setVerticalSpacing(8)
+        people_fields = [
+            ("拼多多客服", "拼多多平台客服人员", self.pdd_edit),
+            ("天猫客服", "天猫平台客服人员", self.tmall_edit),
+            ("可支援天猫", "拼多多员工中可临时支援天猫的人员", self.cover_edit),
+            ("主管名称", "排班表显示的负责人称谓", self.supervisor_edit),
+        ]
+        for i, (title, hint, widget) in enumerate(people_fields):
+            box = QVBoxLayout()
+            box.setSpacing(4)
+            label = QLabel(title)
+            label.setObjectName("FormLabel")
+            desc = QLabel(hint)
+            desc.setObjectName("Hint")
+            desc.setWordWrap(True)
+            box.addWidget(label)
+            box.addWidget(desc)
+            box.addWidget(widget)
+            people_grid.addLayout(box, i // 4, i % 4)
+            people_grid.setColumnStretch(i % 4, 1)
+        people_grid.setColumnMinimumWidth(0, 220)
+        people_grid.setColumnMinimumWidth(1, 220)
+        people_grid.setColumnMinimumWidth(2, 220)
+        people_grid.setColumnMinimumWidth(3, 180)
+        people.layout().addLayout(people_grid)
+        outer.addWidget(people)
+
+        lower = QHBoxLayout()
+        lower.setSpacing(12)
+
+        prev_card = make_card("上月班次与连续天数", "CardShift")
+        prev_desc = QLabel("用于跨月节奏计算，避免晚班转白班等不合理排班。")
+        prev_desc.setObjectName("Hint")
+        prev_desc.setWordWrap(True)
+        prev_card.layout().addWidget(prev_desc)
+        self.prev_table = QTableWidget()
+        self.prev_table.setColumnCount(3)
+        self.prev_table.setHorizontalHeaderLabels(["客服姓名", "上月班次", "连续天数"])
+        self.prev_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.prev_table.verticalHeader().setVisible(False)
+        self.prev_table.setAlternatingRowColors(True)
+        self.prev_table.setMinimumHeight(300)
+        prev_card.layout().addWidget(self.prev_table, 1)
+        lower.addWidget(prev_card, 1)
+
+        fixed_card = make_card("指定休息", "CardRest")
+        fixed_top = QHBoxLayout()
+        fixed_desc = QLabel("格式：9,10 或 9-12。指定休息固定保留，不自动补休。")
+        fixed_desc.setObjectName("Hint")
+        fixed_desc.setWordWrap(True)
+        fixed_top.addWidget(fixed_desc, 1)
+        for cls, text in [("ImpactNone", "无"), ("ImpactLight", "轻微"),
+                          ("ImpactMedium", "中等"), ("ImpactHigh", "较大")]:
+            lb = QLabel(text)
+            lb.setObjectName(cls)
+            fixed_top.addWidget(lb)
+        fixed_card.layout().addLayout(fixed_top)
+        self.fixed_table = QTableWidget()
+        self.fixed_table.setColumnCount(3)
+        self.fixed_table.setHorizontalHeaderLabels(["客服姓名", "指定休息日期", "影响程度"])
+        self.fixed_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.fixed_table.verticalHeader().setVisible(False)
+        self.fixed_table.setAlternatingRowColors(True)
+        self.fixed_table.setMinimumHeight(300)
+        fixed_card.layout().addWidget(self.fixed_table, 1)
+        fixed_btns = QHBoxLayout()
+        self.clear_fixed_btn = QPushButton("清空指定休息")
+        self.clear_fixed_btn.setObjectName("Warn")
+        fixed_btns.addStretch()
+        fixed_btns.addWidget(self.clear_fixed_btn)
+        fixed_card.layout().addLayout(fixed_btns)
+        lower.addWidget(fixed_card, 1)
+
+        outer.addLayout(lower, 1)
+        return w
+
     def _build_team_tab(self):
         w = QWidget()
         l = QGridLayout(w)
-        l.setContentsMargins(12, 12, 12, 12)
-        l.setSpacing(10)
+        l.setContentsMargins(14, 14, 14, 14)
+        l.setSpacing(12)
 
         self.pdd_edit = QTextEdit()
         self.tmall_edit = QTextEdit()
@@ -126,8 +220,8 @@ class ConfigPage(QWidget):
     def _build_previous_tab(self):
         w = QWidget()
         l = QVBoxLayout(w)
-        l.setContentsMargins(12, 12, 12, 12)
-        l.setSpacing(8)
+        l.setContentsMargins(14, 14, 14, 14)
+        l.setSpacing(10)
 
         info_row = QHBoxLayout()
         info_card = make_card("", "CardShift")
@@ -155,8 +249,8 @@ class ConfigPage(QWidget):
     def _build_fixed_tab(self):
         w = QWidget()
         l = QVBoxLayout(w)
-        l.setContentsMargins(12, 12, 12, 12)
-        l.setSpacing(8)
+        l.setContentsMargins(14, 14, 14, 14)
+        l.setSpacing(10)
 
         header_row = QHBoxLayout()
         info_card = make_card("", "CardRest")
@@ -202,8 +296,8 @@ class ConfigPage(QWidget):
     def _build_rules_values_tab(self):
         w = QWidget()
         outer = QVBoxLayout(w)
-        outer.setContentsMargins(12, 12, 12, 12)
-        outer.setSpacing(10)
+        outer.setContentsMargins(14, 14, 14, 14)
+        outer.setSpacing(12)
 
         self.monthly_rest_spin = QSpinBox(); self.monthly_rest_spin.setRange(0, 31)
         self.max_work_spin = QSpinBox(); self.max_work_spin.setRange(5, 7)
@@ -251,7 +345,7 @@ class ConfigPage(QWidget):
         self.restarts_spin.setToolTip("班次搜索随机重启次数，有助于跳出局部最优")
 
         top_row = QHBoxLayout()
-        top_row.setSpacing(10)
+        top_row.setSpacing(12)
 
         c = make_card("基础规则", "CardRules")
         form = QFormLayout()
@@ -326,7 +420,7 @@ class ConfigPage(QWidget):
         top_row.addWidget(c, 1)
 
         right_col = QVBoxLayout()
-        right_col.setSpacing(10)
+        right_col.setSpacing(12)
 
         c2 = make_card("半月调班", "CardHalf")
         form2 = QFormLayout()
@@ -373,8 +467,8 @@ class ConfigPage(QWidget):
     def _build_advanced_tab(self):
         w = QWidget()
         l = QVBoxLayout(w)
-        l.setContentsMargins(12, 12, 12, 12)
-        l.setSpacing(10)
+        l.setContentsMargins(14, 14, 14, 14)
+        l.setSpacing(12)
 
         hint_card = make_card("", "CardOptimize")
         hint_lay = hint_card.layout()
@@ -394,7 +488,7 @@ class ConfigPage(QWidget):
                 background: #1e1e2e;
                 color: #cdd6f4;
                 border: 1px solid #313244;
-                border-radius: 10px;
+                border-radius: 8px;
                 padding: 12px;
                 selection-background-color: #45475a;
             }

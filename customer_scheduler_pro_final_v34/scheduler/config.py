@@ -97,6 +97,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "fixed_rest": {},
     "schedule": {},
     "rule_priority": [],
+    "_overview_splitter_sizes": [],
+    "_splitter_sizes": [],
 
     "monthly_rest_days": 4,
     "max_consecutive_work": 7,

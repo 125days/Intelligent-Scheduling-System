@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QThread, QTimer
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QStackedWidget,
@@ -35,22 +35,26 @@ from ui.dialogs import RuleDialog, RuleTemplateDialog
 APP_NAME = "CustomerSchedulerPro"
 
 C = {
-    "bg": "#fffaf6",
-    "sidebar1": "#fff0f7",
-    "sidebar2": "#effaf4",
+    "bg": "#f5f7fb",
+    "sidebar1": "#111827",
+    "sidebar2": "#172033",
     "card": "#ffffff",
-    "line": "#eadff4",
-    "text": "#24364b",
-    "muted": "#78879a",
-    "purple": "#b99cff",
-    "purple_light": "#f5f3ff",
-    "green": "#84e6aa",
-    "green_light": "#d7fbe8",
-    "orange": "#ffb76b",
-    "orange_light": "#fff0a6",
-    "blue": "#9bd5ff",
-    "accent": "#8b5cf6",
-    "shadow": "rgba(0,0,0,0.04)",
+    "card_soft": "#f8fafc",
+    "line": "#d9e2ef",
+    "line_soft": "#e7edf5",
+    "text": "#172033",
+    "muted": "#64748b",
+    "accent": "#2563eb",
+    "accent_dark": "#1d4ed8",
+    "accent_soft": "#dbeafe",
+    "green": "#16a34a",
+    "green_soft": "#dcfce7",
+    "orange": "#f59e0b",
+    "orange_soft": "#fff7ed",
+    "red": "#dc2626",
+    "red_soft": "#fef2f2",
+    "cyan": "#0891b2",
+    "cyan_soft": "#ecfeff",
 }
 
 
@@ -100,7 +104,7 @@ class MainWindow(QMainWindow):
         self.worker: SchedulerWorker | None = None
         self._generation_cancelled_by_user = False
         self.setWindowTitle("客服排班系统 Pro Final v35")
-        self.setMinimumSize(880, 480)
+        self.setMinimumSize(1120, 700)
         self.resize(1440, 860)
         self._geometry_ready = False
         self._geometry_timer = QTimer(self)
@@ -156,19 +160,19 @@ class MainWindow(QMainWindow):
 
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setMinimumWidth(120)
-        self.sidebar.setMaximumWidth(240)
-        self.sidebar.resize(180, 1)
+        self.sidebar.setMinimumWidth(188)
+        self.sidebar.setMaximumWidth(220)
+        self.sidebar.resize(204, 1)
         sl = QVBoxLayout(self.sidebar)
-        sl.setContentsMargins(12, 14, 12, 10)
-        sl.setSpacing(8)
+        sl.setContentsMargins(18, 22, 18, 16)
+        sl.setSpacing(10)
         title = QLabel("客服排班系统")
         title.setObjectName("AppTitle")
-        sub = QLabel("排班工作台 v35")
+        sub = QLabel("Customer Scheduler Pro")
         sub.setObjectName("SubTitle")
         sl.addWidget(title)
         sl.addWidget(sub)
-        sl.addSpacing(8)
+        sl.addSpacing(18)
         self.nav_buttons = []
         for text in ["排班总览", "核心配置", "规则优先级", "统计导出"]:
             btn = QPushButton(text)
@@ -178,7 +182,7 @@ class MainWindow(QMainWindow):
             sl.addWidget(btn)
             self.nav_buttons.append(btn)
         sl.addStretch()
-        self.user_box = QLabel("当前用户：管理员\n配置：本地保存")
+        self.user_box = QLabel("管理员\n配置已本地保存")
         self.user_box.setObjectName("UserBox")
         sl.addWidget(self.user_box)
         main.addWidget(self.sidebar)
@@ -199,13 +203,15 @@ class MainWindow(QMainWindow):
 
     def switch_page(self, text):
         mapping = {"排班总览": 0, "核心配置": 1, "规则优先级": 2, "统计导出": 3}
+        self.capture_overview_layout()
         idx = mapping[text]
         self.pages.setCurrentIndex(idx)
         for i, b in enumerate(self.nav_buttons):
             b.setChecked(i == idx)
-        self.refresh_all()
+        self.refresh_page(idx)
 
     def refresh_all(self):
+        self.capture_overview_layout()
         self.cfg = normalize_config(self.cfg)
         self.overview_page.refresh(
             self.cfg, self.result,
@@ -225,6 +231,33 @@ class MainWindow(QMainWindow):
             self.apply_rule_table, self.restore_rules)
         self.stats_page.refresh(self.cfg, self.export_excel)
 
+    def refresh_page(self, idx: int | None = None):
+        self.capture_overview_layout()
+        self.cfg = normalize_config(self.cfg)
+        if idx is None:
+            idx = self.pages.currentIndex()
+        if idx == 0:
+            self.overview_page.refresh(
+                self.cfg, self.result,
+                self.collect_from_ui, self.save_from_ui, self.generate,
+                self.cancel_generation, self.export_excel,
+                self.clear_schedule)
+        elif idx == 1:
+            self.config_page.refresh(
+                self.cfg,
+                self.save_and_generate, self.save_from_ui,
+                self.apply_json, self.export_config, self.import_config,
+                self.reset_config, self.clear_fixed_rest)
+        elif idx == 2:
+            self.rules_page.refresh(
+                self.cfg,
+                self.add_rule, self.add_preset_rule, self.edit_rule,
+                self.delete_rule, lambda: self.move_rule(-1),
+                lambda: self.move_rule(1), self.top_rule,
+                self.apply_rule_table, self.restore_rules)
+        elif idx == 3:
+            self.stats_page.refresh(self.cfg, self.export_excel)
+
     def collect_from_ui(self):
         self.cfg['year'] = self.overview_page.year_spin.value()
         self.cfg['month'] = self.overview_page.month_spin.value()
@@ -232,11 +265,23 @@ class MainWindow(QMainWindow):
         self.cfg = normalize_config(self.cfg)
         self.cfg['rule_priority'] = self.rules_page.table_rules()
         self.cfg = normalize_config(self.cfg)
-        splitter = getattr(self.overview_page, 'splitter', None)
-        if splitter:
+        self.capture_overview_layout()
+
+    def capture_overview_layout(self):
+        overview = getattr(self, 'overview_page', None)
+        if not overview:
+            return
+        layout_sources = [
+            ('main_splitter', '_overview_splitter_sizes'),
+            ('splitter', '_splitter_sizes'),
+        ]
+        for attr, key in layout_sources:
+            splitter = getattr(overview, attr, None)
+            if not splitter:
+                continue
             sizes = splitter.sizes()
             if sizes and len(sizes) == 2 and sizes[0] > 0 and sizes[1] > 0:
-                self.cfg['_splitter_sizes'] = sizes
+                self.cfg[key] = sizes
 
     def save_from_ui(self):
         self.collect_from_ui()
@@ -369,7 +414,7 @@ class MainWindow(QMainWindow):
                              self.overview_page.progress.setFormat(
                                  f"{p}%  {m}  剩余{r}s")))
         self.worker.finished.connect(self.on_generated)
-        self.worker.start()
+        self.worker.start(QThread.Priority.LowPriority)
 
     def cancel_generation(self):
         if self.worker and self.worker.isRunning():
@@ -514,34 +559,38 @@ class MainWindow(QMainWindow):
 
 def build_stylesheet() -> str:
     return f"""
-    * {{ font-family: 'PingFang SC','Microsoft YaHei','Segoe UI',Arial,sans-serif; font-size: 12px; }}
+    * {{ font-family: 'PingFang SC','Microsoft YaHei','Segoe UI',Arial,sans-serif; font-size: 13px; }}
     QWidget {{ background: {C['bg']}; color: {C['text']}; }}
 
-    #Sidebar {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 {C['sidebar1']}, stop:1 {C['sidebar2']}); border-right: 1px solid {C['line']}; }}
-    #AppTitle {{ font-size: 18px; font-weight: 800; }}
-    #SubTitle, #Hint, #PageDesc {{ color: {C['muted']}; }}
-    #UserBox {{ background: rgba(255,255,255,0.65); border:1px solid {C['line']}; border-radius:10px; padding:8px; color:{C['accent']}; }}
+    #Sidebar {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 {C['sidebar1']}, stop:1 {C['sidebar2']}); border-right: 1px solid #0f172a; }}
+    #AppTitle {{ background: transparent; color: #f8fafc; font-size: 19px; font-weight: 850; }}
+    #SubTitle {{ background: transparent; color: #94a3b8; font-size: 12px; }}
+    #Hint, #PageDesc {{ color: {C['muted']}; }}
+    #UserBox {{ background: rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.12); border-radius:8px; padding:10px; color:#cbd5e1; line-height: 150%; }}
 
-    #NavButton {{ text-align:left; padding:8px 10px; border-radius:10px; border:none; background:rgba(255,255,255,0.35); font-weight:600; }}
-    #NavButton:hover {{ background: rgba(255,255,255,0.7); }}
-    #NavButton:checked {{ background:#ffffff; color:{C['accent']}; border:1px solid #e9d5ff; }}
+    #NavButton {{ text-align:left; padding:10px 12px; border-radius:7px; border:1px solid transparent; background:transparent; color:#cbd5e1; font-weight:650; }}
+    #NavButton:hover {{ background: rgba(255,255,255,0.08); color:#ffffff; }}
+    #NavButton:checked {{ background:#ffffff; color:{C['accent']}; border:1px solid rgba(255,255,255,0.2); }}
 
-    #PageTitle {{ font-size: 20px; font-weight: 900; }}
-    #CardTitle {{ font-size: 14px; font-weight: 800; color: {C['text']}; padding-bottom: 2px; }}
+    #PageTitle {{ font-size: 22px; font-weight: 850; color:{C['text']}; }}
+    #CardTitle {{ font-size: 14px; font-weight: 800; color: {C['text']}; padding-bottom: 4px; }}
+    #Card QLabel#Hint, #Card QLabel {{ line-height: 145%; }}
 
-    #Card {{ background: {C['card']}; border: 1px solid {C['line']}; border-radius: 12px; padding: 12px; }}
-    #SummaryPanel {{ background: {C['card']}; border: 1px solid {C['line']}; border-radius: 12px; }}
-
-    #CardStaff {{ background: {C['card']}; border-left: 3px solid {C['purple']}; border-top: 1px solid {C['line']}; border-right: 1px solid {C['line']}; border-bottom: 1px solid {C['line']}; border-radius: 10px; padding: 12px; }}
-    #CardShift {{ background: {C['card']}; border-left: 3px solid {C['blue']}; border-top: 1px solid {C['line']}; border-right: 1px solid {C['line']}; border-bottom: 1px solid {C['line']}; border-radius: 10px; padding: 12px; }}
-    #CardRest {{ background: {C['card']}; border-left: 3px solid {C['green']}; border-top: 1px solid {C['line']}; border-right: 1px solid {C['line']}; border-bottom: 1px solid {C['line']}; border-radius: 10px; padding: 12px; }}
-    #CardRules {{ background: {C['card']}; border-left: 3px solid {C['accent']}; border-top: 1px solid {C['line']}; border-right: 1px solid {C['line']}; border-bottom: 1px solid {C['line']}; border-radius: 10px; padding: 12px; }}
-    #CardOptimize {{ background: {C['card']}; border-left: 3px solid {C['orange']}; border-top: 1px solid {C['line']}; border-right: 1px solid {C['line']}; border-bottom: 1px solid {C['line']}; border-radius: 10px; padding: 12px; }}
-    #CardHalf {{ background: {C['card']}; border-left: 3px solid #a78bfa; border-top: 1px solid {C['line']}; border-right: 1px solid {C['line']}; border-bottom: 1px solid {C['line']}; border-radius: 10px; padding: 12px; }}
+    #Card, #SummaryPanel, #CardStaff, #CardShift, #CardRest, #CardRules, #CardOptimize, #CardHalf {{
+        background: {C['card']};
+        border: 1px solid {C['line_soft']};
+        border-radius: 8px;
+    }}
+    #CardStaff {{ border-top: 3px solid {C['accent']}; }}
+    #CardShift {{ border-top: 3px solid {C['cyan']}; }}
+    #CardRest {{ border-top: 3px solid {C['green']}; }}
+    #CardRules {{ border-top: 3px solid #475569; }}
+    #CardOptimize {{ border-top: 3px solid {C['orange']}; }}
+    #CardHalf {{ border-top: 3px solid #7c3aed; }}
     #CardJson {{ background: #1e1e2e; border: 1px solid #313244; border-radius: 10px; padding: 12px; }}
 
-    #FormLabel {{ color: #4a5568; font-weight: 600; padding: 2px 0; }}
-    #SectionTitle {{ font-size: 13px; font-weight: 800; color: {C['accent']}; padding: 4px 0 2px 0; }}
+    #FormLabel {{ color: #475569; font-weight: 650; padding: 2px 0; }}
+    #SectionTitle {{ font-size: 13px; font-weight: 800; color: {C['accent_dark']}; padding: 4px 0 2px 0; }}
     #SectionDesc {{ color: {C['muted']}; font-size: 11px; padding: 2px 0 6px 0; }}
 
     #ImpactNone {{ color: {C['muted']}; font-weight: 500; }}
@@ -549,39 +598,63 @@ def build_stylesheet() -> str:
     #ImpactMedium {{ color: #d97706; font-weight: 700; }}
     #ImpactHigh {{ color: #dc2626; font-weight: 800; }}
 
-    QPushButton {{ border:1px solid {C['line']}; background:{C['card']}; min-height:24px; padding:4px 8px; border-radius:4px; font-weight:600; }}
-    QPushButton:hover {{ background: #f5f8fc; border-color:#b8c7da; }}
-    QPushButton:disabled {{ color:#a7b0bd; background:#f1f4f8; border-color:#e1e7f0; }}
-    #Primary {{ background:{C['blue']}; color:white; border:1px solid {C['blue']}; font-weight:800; }}
-    #Primary:hover {{ background: #1d4ed8; border-color:#1d4ed8; }}
-    #Success {{ background:{C['green_light']}; color:#086347; border:1px solid #a8dec8; }}
-    #Success:hover {{ background: #d8f0e5; }}
-    #Warn {{ background:{C['orange_light']}; color:#8a4b00; border:1px solid #f0c66a; }}
-    #Warn:hover {{ background: #ffedbd; }}
-    #Danger {{ background:#fff1f1; color:#b42318; border:1px solid #f3b4b4; }}
-    #Danger:hover {{ background: #ffe1e1; }}
-    #ToolButton {{ background:#f8fafc; color:#344054; }}
+    QPushButton {{ border:1px solid {C['line']}; background:{C['card']}; min-height:28px; padding:5px 11px; border-radius:6px; font-weight:650; }}
+    QPushButton:hover {{ background: #f8fafc; border-color:#b8c7da; }}
+    QPushButton:pressed {{ background:#eef2f7; }}
+    QPushButton:disabled {{ color:#a7b0bd; background:#eef2f7; border-color:#dde5ef; }}
+    #Primary {{ background:{C['accent']}; color:white; border:1px solid {C['accent']}; font-weight:800; }}
+    #Primary:hover {{ background: {C['accent_dark']}; border-color:{C['accent_dark']}; }}
+    #Success {{ background:{C['green_soft']}; color:#166534; border:1px solid #bbf7d0; }}
+    #Success:hover {{ background: #c7f5d8; }}
+    #Warn {{ background:{C['orange_soft']}; color:#9a3412; border:1px solid #fed7aa; }}
+    #Warn:hover {{ background: #ffedd5; }}
+    #Danger {{ background:{C['red_soft']}; color:#b91c1c; border:1px solid #fecaca; }}
+    #Danger:hover {{ background: #fee2e2; }}
+    #ToolButton {{ background:#f8fafc; color:#334155; }}
     #ToolButton:hover {{ background:#eef4fb; }}
 
-    QTableWidget {{ background: {C['card']}; alternate-background-color:#f8fafc; border:1px solid {C['line']}; gridline-color: #e4ebf5; border-radius:4px; }}
-    QTableWidget::item {{ padding:2px; }}
-    QTableWidget::item:selected {{ background:{C['purple_light']}; color:{C['text']}; }}
-    QHeaderView::section {{ background: #f2f5f9; padding:4px 3px; border:none; border-right:1px solid {C['line']}; border-bottom:1px solid {C['line']}; font-weight:750; color:{C['text']}; }}
-    QLineEdit, QTextEdit, QSpinBox, QComboBox {{ background:{C['card']}; border:1px solid {C['line']}; border-radius:4px; padding:3px 5px; }}
+    QTableWidget {{ background: {C['card']}; alternate-background-color:#f8fafc; border:1px solid {C['line']}; gridline-color: {C['line_soft']}; border-radius:6px; }}
+    QTableWidget::item {{ padding:4px; border: 0; }}
+    QTableWidget::item:selected {{ background:{C['accent_soft']}; color:{C['text']}; }}
+    QHeaderView::section {{ background: #eef2f7; padding:6px 4px; border:none; border-right:1px solid {C['line']}; border-bottom:1px solid {C['line']}; font-weight:750; color:#334155; }}
+    QLineEdit, QTextEdit, QSpinBox, QComboBox {{ background:{C['card']}; border:1px solid {C['line']}; border-radius:6px; padding:5px 7px; }}
     QComboBox::item {{ text-align: center; background: {C['card']}; color: {C['text']}; }}
-    QComboBox::item:selected {{ background: {C['purple_light']}; color: {C['accent']}; }}
+    QComboBox::item:selected {{ background: {C['accent_soft']}; color: {C['accent_dark']}; }}
     QComboBox QAbstractItemView {{ show-decoration-selected: 0; }}
     QComboBox::indicator {{ width: 0px; height: 0px; }}
     QComboBox QAbstractItemView::indicator {{ width: 0px; height: 0px; }}
-    QLineEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {C['blue']}; }}
-    QTextEdit {{ selection-background-color:{C['purple_light']}; }}
-    #AdviceBox {{ background: #fffbeb; border:1px solid #f2d489; }}
-    QProgressBar {{ border:none; background: #e7edf6; border-radius:4px; text-align:center; font-size:10px; height:16px; color:{C['muted']}; }}
-    QProgressBar::chunk {{ border-radius:4px; background: {C['green']}; }}
+    QLineEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {C['accent']}; }}
+    QTextEdit {{ selection-background-color:{C['accent_soft']}; }}
+    #AdviceBox {{ background: #fffdf5; border:1px solid #fde68a; }}
+    QProgressBar {{ border:none; background: #e2e8f0; border-radius:5px; text-align:center; font-size:10px; height:16px; color:{C['muted']}; }}
+    QProgressBar::chunk {{ border-radius:5px; background: {C['accent']}; }}
+    QTabWidget {{ background: transparent; }}
     QTabWidget::pane {{ border:1px solid {C['line']}; border-radius:8px; background:{C['card']}; top:-1px; }}
-    QTabBar::tab {{ background:#f8fafc; border:1px solid {C['line']}; border-bottom:0; border-top-left-radius:4px; border-top-right-radius:4px; padding:6px 10px; margin-right:2px; font-weight:600; color:{C['muted']}; }}
-    QTabBar::tab:selected {{ background: {C['card']}; color:{C['accent']}; }}
-    QSplitter::handle {{ background: {C['line']}; height: 2px; }}
+    QTabWidget::tab-bar {{ left: 0; background: transparent; }}
+    QTabBar {{ background: {C['bg']}; border: 0; }}
+    #ConfigTabs {{ background: {C['bg']}; }}
+    #ConfigTabs::pane {{ border:1px solid {C['line']}; border-radius:8px; background:{C['card']}; top:-1px; }}
+    #ConfigTabs::tab-bar {{ background: {C['bg']}; }}
+    #ConfigTabs QTabBar {{ background: {C['bg']}; border:0; }}
+    QTabBar::tab {{
+        background:#eef2f7;
+        border:1px solid {C['line']};
+        border-bottom:0;
+        border-top-left-radius:6px;
+        border-top-right-radius:6px;
+        padding:8px 16px;
+        margin-right:3px;
+        font-weight:650;
+        color:{C['muted']};
+    }}
+    QTabBar::tab:hover {{ background:#f8fafc; color:{C['text']}; }}
+    QTabBar::tab:selected {{
+        background: {C['card']};
+        color:{C['accent_dark']};
+        border-top:2px solid {C['accent']};
+        padding-top:7px;
+    }}
+    QSplitter::handle {{ background: {C['line_soft']}; height: 3px; }}
     QScrollBar:vertical {{ background:{C['bg']}; width:8px; border-radius:4px; }}
     QScrollBar::handle:vertical {{ background:#c5d0df; border-radius:4px; min-height:20px; }}
     QScrollBar::handle:vertical:hover {{ background:#98a8bc; }}
@@ -591,8 +664,8 @@ def build_stylesheet() -> str:
     QScrollBar::handle:horizontal:hover {{ background:#98a8bc; }}
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width:0; }}
 
-    #MetricSm, #Metric {{ font-size: 20px; font-weight: 900; color: {C['text']}; }}
-    #MetricLabel {{ color:{C['muted']}; font-size: 11px; }}
+    #MetricSm, #Metric {{ font-size: 22px; font-weight: 850; color: {C['text']}; }}
+    #MetricLabel {{ color:{C['muted']}; font-size: 12px; }}
     """
 
 

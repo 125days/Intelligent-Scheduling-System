@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-    QPushButton, QProgressBar, QSpinBox, QSplitter, QTableWidget,
+    QPushButton, QProgressBar, QSizePolicy, QSpinBox, QSplitter, QTableWidget,
     QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -23,8 +23,8 @@ from scheduler.validate import validate_schedule, build_conflict_advice
 from scheduler.config import SHIFT_OPTIONS
 
 SHIFT_COLORS = {
-    "白": "#dcfce7", "中": "#fef3c7", "晚": "#dbeafe",
-    "天猫白": "#ede9fe", "天猫晚": "#e0f2fe", "休": "#f3f4f6",
+    "白": "#e8f7ee", "中": "#fff5dc", "晚": "#e6f0ff",
+    "天猫白": "#f0ecff", "天猫晚": "#e4f8fb", "休": "#f1f5f9",
 }
 
 
@@ -32,8 +32,8 @@ def make_card(title: str = "") -> QFrame:
     card = QFrame()
     card.setObjectName("Card")
     lay = QVBoxLayout(card)
-    lay.setContentsMargins(10, 8, 10, 8)
-    lay.setSpacing(4)
+    lay.setContentsMargins(14, 12, 14, 12)
+    lay.setSpacing(7)
     if title:
         lbl = QLabel(title)
         lbl.setObjectName("CardTitle")
@@ -66,12 +66,13 @@ class OverviewPage(QWidget):
         self._result: Dict[str, Any] = {}
         self._comboboxes: List[List[QComboBox | None]] = []
         self._ignore_changes = False
+        self._summary_compact = False
         self.init_ui()
 
     def init_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
 
         top = QHBoxLayout(); top.setSpacing(12)
         title_col = QVBoxLayout(); title_col.setSpacing(2)
@@ -98,31 +99,70 @@ class OverviewPage(QWidget):
         self.progress.setTextVisible(True); self.progress.setFixedHeight(12)
         layout.addWidget(self.progress)
 
-        cards = QGridLayout(); cards.setSpacing(6)
+        self.summary_widget = QWidget()
+        self.summary_widget.setMinimumHeight(72)
+        self.summary_widget.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        summary_layout = QVBoxLayout(self.summary_widget)
+        summary_layout.setContentsMargins(0, 0, 0, 0)
+        summary_layout.setSpacing(10)
+
+        self.compact_summary = QLabel()
+        self.compact_summary.setObjectName("Hint")
+        self.compact_summary.setWordWrap(True)
+        compact_card = make_card("排班摘要")
+        compact_card.setMinimumHeight(48)
+        compact_card.layout().addWidget(self.compact_summary)
+        self.compact_summary_card = compact_card
+        self.compact_summary_card.hide()
+        summary_layout.addWidget(self.compact_summary_card)
+
+        self.summary_metrics_widget = QWidget()
+        cards = QGridLayout(self.summary_metrics_widget)
+        cards.setContentsMargins(0, 0, 0, 0)
+        cards.setSpacing(10)
         self.card_staff   = _summary_card("0", "总客服人数"); cards.addWidget(self.card_staff, 0, 0)
         self.card_rest    = _summary_card("0 天", "每人月休"); cards.addWidget(self.card_rest, 0, 1)
         self.card_switch  = _summary_card("0 号", "半月调班日"); cards.addWidget(self.card_switch, 0, 2)
         self.card_status  = _summary_card("未生成", "校验状态"); cards.addWidget(self.card_status, 0, 3)
+        for card in [self.card_staff, self.card_rest, self.card_switch, self.card_status]:
+            card.setMinimumHeight(48)
+            card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         for col in range(4):
             cards.setColumnStretch(col, 1)
-        layout.addLayout(cards)
+        summary_layout.addWidget(self.summary_metrics_widget)
 
-        cards2 = QGridLayout(); cards2.setSpacing(6)
+        self.summary_details_widget = QWidget()
+        cards2 = QGridLayout(self.summary_details_widget)
+        cards2.setContentsMargins(0, 0, 0, 0)
+        cards2.setSpacing(10)
         self.personnel_text = QLabel(); self.personnel_text.setWordWrap(True)
         self.fixed_text = QLabel(); self.fixed_text.setWordWrap(True)
         self.rule_text = QLabel(); self.rule_text.setWordWrap(True)
         self.strategy_text = QLabel(); self.strategy_text.setWordWrap(True)
+        for text_label in [self.personnel_text, self.fixed_text, self.rule_text, self.strategy_text]:
+            text_label.setMinimumHeight(0)
+            text_label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+            text_label.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        self.summary_detail_cards = []
         for i, (title, widget) in enumerate([
             ("人员配置", self.personnel_text),
-            ("指定休息与连休影响", self.fixed_text),
+            ("指定休息", self.fixed_text),
             ("核心规则", self.rule_text),
-            ("半月调班策略", self.strategy_text),
+            ("调班策略", self.strategy_text),
         ]):
-            card = make_card(title); card.layout().addWidget(widget)
-            cards2.addWidget(card, i // 2, i % 2)
-        for col in range(2):
+            card = make_card(title)
+            card.layout().setContentsMargins(12, 9, 12, 9)
+            card.layout().setSpacing(5)
+            card.layout().addWidget(widget)
+            card.setMinimumHeight(64)
+            card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+            cards2.addWidget(card, 0, i)
+            self.summary_detail_cards.append(card)
+        for col in range(4):
             cards2.setColumnStretch(col, 1)
-        layout.addLayout(cards2)
+        summary_layout.addWidget(self.summary_details_widget)
 
         table_card = make_card("排班结果")
         self.schedule_table = ScheduleTable()
@@ -157,7 +197,7 @@ class OverviewPage(QWidget):
 
         bottom_widget = QWidget()
         bottom_row = QHBoxLayout(bottom_widget); bottom_row.setContentsMargins(0, 0, 0, 0)
-        bottom_row.setSpacing(6)
+        bottom_row.setSpacing(10)
         bottom_row.addWidget(validation_card)
         bottom_row.addWidget(advice_card)
 
@@ -168,7 +208,17 @@ class OverviewPage(QWidget):
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.splitterMoved.connect(lambda: self._auto_save())
-        layout.addWidget(self.splitter, 1)
+
+        self.main_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.main_splitter.addWidget(self.summary_widget)
+        self.main_splitter.addWidget(self.splitter)
+        self.main_splitter.setStretchFactor(0, 1)
+        self.main_splitter.setStretchFactor(1, 4)
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.setCollapsible(0, False)
+        self.main_splitter.setCollapsible(1, False)
+        self.main_splitter.splitterMoved.connect(self._on_main_splitter_moved)
+        layout.addWidget(self.main_splitter, 1)
 
     def refresh(self, cfg: Dict[str, Any], result: Dict[str, Any],
                 collect_callback, save_callback, generate_callback,
@@ -213,26 +263,13 @@ class OverviewPage(QWidget):
         self.card_status.value_label.setStyleSheet(
             f"font-size: 20px; font-weight: 900; color: {status_colors.get(status_text, '#24364b')};")
 
-        pdd = self._cfg.get('pdd_staff', [])
-        tmall = self._cfg.get('tmall_staff', [])
-        cover = self._cfg.get('tmall_cover_staff', [])
-        self.personnel_text.setText(
-            f"拼多多：{', '.join(pdd)}\n天猫：{', '.join(tmall)}\n"
-            f"天猫补班：{', '.join(cover)}\n主管：{self._cfg.get('supervisor_name')}")
-        fixed = self._cfg.get('fixed_rest', {})
-        from scheduler.config import days_to_text
-        self.fixed_text.setText("暂无指定休息" if not fixed else "\n".join(
-            f"{n}: {days_to_text(ds)}" for n, ds in fixed.items()))
-        self.rule_text.setText(
-            f"天猫每天1白1晚；拼多多4人在岗=2白2晚，3人在岗=1白1中1晚\n"
-            f"月休{self._cfg.get('monthly_rest_days')}天；节奏目标：间隔{self._cfg.get('rest_gap_min')}~{self._cfg.get('rest_gap_max')}天"
-            f"（最少强制） / 连续≤{self._cfg.get('max_consecutive_work')}天；绝对上限{self._cfg.get('max_consecutive_absolute_limit', 9)}天")
-        self.strategy_text.setText(
-            f"拼多多半月调班：{self._rule_state_text('pdd_half_rotation')}\n"
-            f"天猫半月换班：{self._rule_state_text('tmall_half_rotation')}\n"
-            f"禁止晚转白：{self._rule_state_text('forbid_late_to_early')}")
+        self._refresh_summary_text()
 
         self._refresh_schedule_table()
+        saved_main_sizes = self._cfg.get("_overview_splitter_sizes")
+        if saved_main_sizes and len(saved_main_sizes) == 2:
+            self.main_splitter.setSizes(saved_main_sizes)
+            self._sync_summary_density(saved_main_sizes[0])
         saved_sizes = self._cfg.get("_splitter_sizes")
         if saved_sizes and len(saved_sizes) == 2:
             self.splitter.setSizes(saved_sizes)
@@ -243,6 +280,68 @@ class OverviewPage(QWidget):
             if r.get('id') == rid:
                 return f"{'启用' if r.get('enabled') else '关闭'} / {r.get('level')} / 强度{r.get('strength')}"
         return "未启用"
+
+    def _on_main_splitter_moved(self, pos, index):
+        sizes = self.main_splitter.sizes()
+        if sizes:
+            self._sync_summary_density(sizes[0])
+        self._auto_save()
+
+    def _sync_summary_density(self, summary_height: int):
+        compact = summary_height < 128
+        if compact != self._summary_compact:
+            self._summary_compact = compact
+            self.compact_summary_card.setVisible(compact)
+            self.summary_metrics_widget.setVisible(not compact)
+            self.summary_details_widget.setVisible(not compact)
+            self._refresh_summary_text()
+
+    def _refresh_summary_text(self):
+        pdd = self._cfg.get('pdd_staff', [])
+        tmall = self._cfg.get('tmall_staff', [])
+        cover = self._cfg.get('tmall_cover_staff', [])
+        fixed = self._cfg.get('fixed_rest', {})
+        from scheduler.config import days_to_text
+
+        if self._summary_compact:
+            fixed_items = [f"{n}:{days_to_text(ds)}" for n, ds in fixed.items()]
+            if len(fixed_items) > 3:
+                fixed_items = fixed_items[:3] + [f"等{len(fixed)}人"]
+            compact_fixed = "无指定休息" if not fixed else "；".join(fixed_items)
+            self.compact_summary.setText(
+                f"人员 {len(all_staff(self._cfg))} 人 ｜ 月休 {self._cfg.get('monthly_rest_days')} 天 ｜ "
+                f"调班 {self._cfg.get('switch_day')} 号 ｜ {compact_fixed} ｜ "
+                f"间隔 {self._cfg.get('rest_gap_min')}~{self._cfg.get('rest_gap_max')} 天 ｜ "
+                f"连续≤{self._cfg.get('max_consecutive_work')} / 上限{self._cfg.get('max_consecutive_absolute_limit', 9)}")
+            self.personnel_text.setText(
+                f"拼多多{len(pdd)}人：{', '.join(pdd)} ｜ 天猫{len(tmall)}人：{', '.join(tmall)} ｜ "
+                f"补班：{', '.join(cover) or '无'} ｜ 主管：{self._cfg.get('supervisor_name')}")
+            self.fixed_text.setText("暂无指定休息" if not fixed else " ｜ ".join(fixed_items))
+            self.rule_text.setText(
+                f"天猫1白1晚；拼多多4人=2白2晚、3人=白中晚；月休{self._cfg.get('monthly_rest_days')}天；"
+                f"间隔{self._cfg.get('rest_gap_min')}~{self._cfg.get('rest_gap_max')}天；"
+                f"连续≤{self._cfg.get('max_consecutive_work')} / 上限{self._cfg.get('max_consecutive_absolute_limit', 9)}")
+            self.strategy_text.setText(
+                f"拼多多：{self._rule_state_text('pdd_half_rotation')} ｜ "
+                f"天猫：{self._rule_state_text('tmall_half_rotation')} ｜ "
+                f"晚转白：{self._rule_state_text('forbid_late_to_early')}")
+            return
+
+        self.personnel_text.setText(
+            f"拼多多 {len(pdd)} 人：{', '.join(pdd)} ｜ 天猫 {len(tmall)} 人：{', '.join(tmall)} ｜ "
+            f"补班：{', '.join(cover) or '无'} ｜ 主管：{self._cfg.get('supervisor_name')}")
+        fixed_items = [f"{n}: {days_to_text(ds)}" for n, ds in fixed.items()]
+        if len(fixed_items) > 4:
+            fixed_items = fixed_items[:4] + [f"等 {len(fixed)} 人"]
+        self.fixed_text.setText("暂无指定休息" if not fixed else " ｜ ".join(fixed_items))
+        self.rule_text.setText(
+            f"天猫 1白1晚 ｜ 拼多多 4人=2白2晚 / 3人=白中晚 ｜ 月休 {self._cfg.get('monthly_rest_days')} 天 ｜ "
+            f"间隔 {self._cfg.get('rest_gap_min')}~{self._cfg.get('rest_gap_max')} 天 ｜ "
+            f"连续≤{self._cfg.get('max_consecutive_work')} / 上限 {self._cfg.get('max_consecutive_absolute_limit', 9)}")
+        self.strategy_text.setText(
+            f"拼多多：{self._rule_state_text('pdd_half_rotation')} ｜ "
+            f"天猫：{self._rule_state_text('tmall_half_rotation')} ｜ "
+            f"晚转白：{self._rule_state_text('forbid_late_to_early')}")
 
     def _refresh_schedule_table(self):
         sched = self._cfg.get('schedule') or (self._result.get('schedule') if self._result else {}) or {}
@@ -275,12 +374,12 @@ class OverviewPage(QWidget):
                 cb.setCurrentText(sh)
                 cb.setProperty("shift_type", sh)
                 cb.setStyleSheet(
-                    "QComboBox { background: %s; border: none; border-radius: 0px; padding: 2px 4px; font-size: 11px; text-align: center; }"
+                    "QComboBox { background: %s; border: 1px solid rgba(15,23,42,0.05); border-radius: 0px; padding: 2px 4px; font-size: 11px; text-align: center; }"
                     "QComboBox::drop-down { width: 0px; border: none; }"
                     "QComboBox::down-arrow { image: none; width: 0px; height: 0px; }"
                     "QComboBox QAbstractItemView { min-width: 60px; font-size: 11px; }"
                     "QComboBox::item { text-align: center; background: #ffffff; color: #24364b; }"
-                    "QComboBox::item:selected { background: #f5f3ff; color: #8b5cf6; }"
+                    "QComboBox::item:selected { background: #dbeafe; color: #1d4ed8; }"
                     "QComboBox QAbstractItemView { show-decoration-selected: 0; }"
                 "QComboBox::indicator { width: 0px; height: 0px; }"
                 "QComboBox QAbstractItemView::indicator { width: 0px; height: 0px; }"
@@ -320,12 +419,12 @@ class OverviewPage(QWidget):
         errors = val.get("errors", [])
         if any(f"{name} {day}号" in e for e in errors):
             cb.setStyleSheet(
-                "QComboBox { background: #fecaca; border: none; font-size: 11px; padding: 2px 4px; text-align: center; }"
+                "QComboBox { background: #fee2e2; border: 1px solid #fca5a5; font-size: 11px; padding: 2px 4px; text-align: center; }"
                 "QComboBox::drop-down { width: 0px; border: none; }"
                 "QComboBox::down-arrow { image: none; width: 0px; height: 0px; }"
                 "QComboBox QAbstractItemView { min-width: 60px; font-size: 11px; }"
                 "QComboBox::item { text-align: center; background: #ffffff; color: #24364b; }"
-                "QComboBox::item:selected { background: #f5f3ff; color: #8b5cf6; }"
+                "QComboBox::item:selected { background: #dbeafe; color: #1d4ed8; }"
                 "QComboBox QAbstractItemView { show-decoration-selected: 0; }"
                 "QComboBox::indicator { width: 0px; height: 0px; }"
                 "QComboBox QAbstractItemView::indicator { width: 0px; height: 0px; }")
@@ -333,12 +432,12 @@ class OverviewPage(QWidget):
             self.manual_edit_hint.setText(f"⚠ {name} 第{day}号冲突")
         else:
             cb.setStyleSheet(
-                "QComboBox { background: %s; border: none; font-size: 11px; padding: 2px 4px; text-align: center; }"
+                "QComboBox { background: %s; border: 1px solid rgba(15,23,42,0.05); font-size: 11px; padding: 2px 4px; text-align: center; }"
                 "QComboBox::drop-down { width: 0px; border: none; }"
                 "QComboBox::down-arrow { image: none; width: 0px; height: 0px; }"
                 "QComboBox QAbstractItemView { min-width: 60px; font-size: 11px; }"
                 "QComboBox::item { text-align: center; background: #ffffff; color: #24364b; }"
-                "QComboBox::item:selected { background: #f5f3ff; color: #8b5cf6; }"
+                "QComboBox::item:selected { background: #dbeafe; color: #1d4ed8; }"
                 "QComboBox QAbstractItemView { show-decoration-selected: 0; }"
                 "QComboBox::indicator { width: 0px; height: 0px; }"
                 "QComboBox QAbstractItemView::indicator { width: 0px; height: 0px; }"
@@ -356,6 +455,10 @@ class OverviewPage(QWidget):
         self.manual_edit_hint.setText(f"已保存 {name} 第{day}号")
 
     def _auto_save(self):
+        if hasattr(self, 'main_splitter') and not self._ignore_changes:
+            sizes = self.main_splitter.sizes()
+            if sizes and len(sizes) == 2 and sizes[0] > 0 and sizes[1] > 0:
+                self._cfg["_overview_splitter_sizes"] = sizes
         if hasattr(self, 'splitter') and not self._ignore_changes:
             sizes = self.splitter.sizes()
             if sizes and len(sizes) == 2 and sizes[0] > 0 and sizes[1] > 0:

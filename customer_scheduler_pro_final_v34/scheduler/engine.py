@@ -69,6 +69,7 @@ def generate_schedule(cfg: Dict[str, Any],
               f"采用广度抽样比较 {len(eval_plans)} 个方案")
 
     for idx, plan in enumerate(eval_plans, 1):
+        time.sleep(0)
         if canceled():
             report(100, "已取消")
             return {"ok": False, "canceled": True, "schedule": {},

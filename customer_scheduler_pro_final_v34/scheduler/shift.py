@@ -190,6 +190,8 @@ def assign_shifts_one_pass(cfg: Dict[str, Any], rest_plan: Dict[str, Any],
                  "notes": [f"天猫实际换班日：{eff}号"]}]
         failed_reasons: List[str] = []
         for day in range(1, md + 1):
+            if day % 3 == 0:
+                time.sleep(0)
             if timed_out():
                 return best_schedule, best_score, unique_messages(
                     best_notes + ["班次搜索达到时间上限"], 20), {
@@ -278,6 +280,7 @@ def assign_shifts(cfg: Dict[str, Any], rest_plan: Dict[str, Any],
     total_opts = 0
 
     for restart_idx in range(restarts + 1):
+        time.sleep(0)
         if deadline and time.time() > deadline:
             break
         if cancel_callback and cancel_callback():

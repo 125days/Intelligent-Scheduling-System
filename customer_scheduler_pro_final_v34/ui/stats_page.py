@@ -23,8 +23,8 @@ class StatsPage(QWidget):
 
     def init_ui(self):
         l = QVBoxLayout(self)
-        l.setContentsMargins(10, 8, 10, 8)
-        l.setSpacing(6)
+        l.setContentsMargins(18, 16, 18, 16)
+        l.setSpacing(10)
         header = QHBoxLayout()
         title_box = QVBoxLayout()
         title = QLabel("统计导出")
